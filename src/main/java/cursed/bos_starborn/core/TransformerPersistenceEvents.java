@@ -50,6 +50,9 @@ public class TransformerPersistenceEvents {
 
     public static void syncLoadoutToClient(ServerPlayer targetStateOwner, ServerPlayer recipient) {
         CompoundTag tag = getPersistedRoot(targetStateOwner);
+        boolean morphed = tag.getBoolean(TAG_MORPHED);
+        boolean altMode = tag.getBoolean(TAG_ALT_MODE);
+
         ResourceLocation fallback = ModularSetManager.getFirstSetId();
 
         ResourceLocation torsoId = parseOrDefault(tag.getString(TAG_TORSO), fallback);
@@ -60,7 +63,7 @@ public class TransformerPersistenceEvents {
         ResourceLocation legsId = parseOrDefault(tag.getString(TAG_LEGS), torsoId);
 
         SyncModularLoadoutPacket packet = new SyncModularLoadoutPacket(
-                targetStateOwner.getUUID(), torsoId, headId, armsId, legsId
+                targetStateOwner.getUUID(), morphed, altMode, torsoId, headId, armsId, legsId
         );
         BOSNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> recipient), packet);
     }
