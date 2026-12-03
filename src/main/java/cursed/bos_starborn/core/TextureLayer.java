@@ -41,6 +41,21 @@ public record TextureLayer(
         return new TextureLayer(texture, r, g, b, 1.0F, isGlow, canTint);
     }
 
+    public TextureLayer withOverrideHex(@org.jetbrains.annotations.Nullable String overrideHex) {
+        if (!this.tintable || overrideHex == null || overrideHex.isBlank()) {
+            return this;
+        }
+        String clean = overrideHex.startsWith("#") ? overrideHex.substring(1).trim() : overrideHex.trim();
+        if (!clean.matches("(?i)[0-9a-f]{6}")) {
+            return this;
+        }
+        int rgb = Integer.parseInt(clean, 16);
+        float r = ((rgb >> 16) & 0xFF) / 255.0F;
+        float g = ((rgb >> 8) & 0xFF) / 255.0F;
+        float b = (rgb & 0xFF) / 255.0F;
+        return withDynamicTint(r, g, b);
+    }
+
     /**
      * Helper to apply a dynamic player-chosen RGB color at render time,
      * automatically ignoring the override if this layer has tintable == false.

@@ -15,6 +15,9 @@ import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 import software.bernie.geckolib.util.RenderUtils;
 
+import java.util.List;
+import java.util.Map;
+
 public class ModularLimbLayer extends GeoRenderLayer<TransformerPlayer> {
 
     public ModularLimbLayer(GeoRenderer<TransformerPlayer> entityRendererIn) {
@@ -46,7 +49,13 @@ public class ModularLimbLayer extends GeoRenderLayer<TransformerPlayer> {
         poseStack.pushPose();
         RenderUtils.translateToPivotPoint(poseStack, bone);
 
-        for (TextureLayer layer : part.layers()) {
+        List<TextureLayer> layers = part.layers();
+        Map<String, String> overrides = animatable.getTintOverrides();
+        String keyPrefix = slot.getBoneName() + ":";
+
+        for (int i = 0; i < layers.size(); i++) {
+            TextureLayer layer = layers.get(i).withOverrideHex(overrides.get(keyPrefix + i));
+
             RenderType limbRenderType = layer.emissive()
                     ? RenderType.entityTranslucentEmissive(layer.texture())
                     : RenderType.entityCutoutNoCull(layer.texture());

@@ -4,6 +4,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import cursed.bos_starborn.BOS;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -17,14 +19,39 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Stream;
+
 @Mod.EventBusSubscriber(modid = BOS.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public class BosCommands {
 
     private static final SuggestionProvider<CommandSourceStack> SET_SUGGESTIONS = (context, builder) ->
-            SharedSuggestionProvider.suggest(
+            suggestQuoted(
                     ModularSetManager.getAllSets().keySet().stream().map(ResourceLocation::toString),
                     builder
             );
+
+    private static final SuggestionProvider<CommandSourceStack> TINTABLE_LAYER_SUGGESTIONS = (context, builder) -> {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) {
+            return builder.buildFuture();
+        }
+        return suggestQuoted(getTintableLayerKeys(player).stream(), builder);
+    };
+
+    private static CompletableFuture<Suggestions> suggestQuoted(
+            Stream<String> values,
+            SuggestionsBuilder builder
+    ) {
+        String remaining = builder.getRemaining().toLowerCase(Locale.ROOT);
+        values.map(StringArgumentType::escapeIfRequired)
+                .filter(s -> s.toLowerCase(Locale.ROOT).contains(remaining))
+                .forEach(builder::suggest);
+        return builder.buildFuture();
+    }
 
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
@@ -38,6 +65,21 @@ public class BosCommands {
                         .executes(BosCommands::applyDefaultSet)
                         .then(Commands.literal("demorph")
                                 .executes(BosCommands::demorphPlayer))
+                        .then(Commands.literal("tint")
+                                .then(Commands.literal("reset")
+                                        .executes(BosCommands::resetAllTints))
+                                .then(Commands.argument("layer", StringArgumentType.string())
+                                        .suggests(TINTABLE_LAYER_SUGGESTIONS)
+                                        .then(Commands.literal("reset")
+                                                .executes(ctx -> resetLayerTint(ctx,
+                                                        StringArgumentType.getString(ctx, "layer"))))
+                                        .then(Commands.argument("hex", StringArgumentType.greedyString())
+                                                .suggests((ctx, builder) -> suggestQuoted(
+                                                        Stream.of("#FFFFFF", "#FF0000", "#00FF00", "#0000FF", "#00FFFF", "#FFAA00"),
+                                                        builder))
+                                                .executes(ctx -> setLayerTint(ctx,
+                                                        StringArgumentType.getString(ctx, "layer"),
+                                                        StringArgumentType.getString(ctx, "hex"))))))
                         .then(Commands.literal("modular_sets")
                                 .then(Commands.argument("torso", StringArgumentType.string())
                                         .suggests(SET_SUGGESTIONS)
@@ -73,6 +115,133 @@ public class BosCommands {
                                 )
                         )
         );
+    }
+
+    private static Set<String> getTintableLayerKeys(ServerPlayer player) {
+        Set<String> keys = new LinkedHashSet<>();
+        CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        boolean isAltMode = persisted.getBoolean(TransformerPersistenceEvents.TAG_ALT_MODE);
+        ResourceLocation fallback = ModularSetManager.getFirstSetId();
+
+        ResourceLocation torsoId = TransformerPersistenceEvents.parseOrDefault(
+                persisted.getString(TransformerPersistenceEvents.TAG_TORSO), fallback);
+        ResourceLocation headId = TransformerPersistenceEvents.parseOrDefault(
+                persisted.getString(TransformerPersistenceEvents.TAG_HEAD), torsoId);
+        ResourceLocation armsId = TransformerPersistenceEvents.parseOrDefault(
+                persisted.getString(TransformerPersistenceEvents.TAG_ARMS), torsoId);
+        ResourceLocation legsId = TransformerPersistenceEvents.parseOrDefault(
+                persisted.getString(TransformerPersistenceEvents.TAG_LEGS), torsoId);
+
+        ModularSet torsoSet = torsoId != null ? ModularSetManager.getSet(torsoId) : null;
+        if (torsoSet != null) {
+            ModularSet.TorsoPart torsoPart = torsoSet.torso();
+            boolean hasDistinctAltLayers = torsoPart.altLayers() != null
+                    && !torsoPart.altLayers().isEmpty()
+                    && torsoPart.altLayers() != torsoPart.layers();
+
+            if (isAltMode && hasDistinctAltLayers) {
+                collectTintable("torso_alt", torsoPart.altLayers(), keys);
+            } else {
+                collectTintable("torso", torsoPart.layers(), keys);
+            }
+        }
+
+        addLimbTintables(headId, ModularSet.PartSlot.HEAD, keys);
+        addLimbTintables(armsId, ModularSet.PartSlot.RIGHT_ARM, keys);
+        addLimbTintables(armsId, ModularSet.PartSlot.LEFT_ARM, keys);
+        addLimbTintables(legsId, ModularSet.PartSlot.RIGHT_LEG, keys);
+        addLimbTintables(legsId, ModularSet.PartSlot.LEFT_LEG, keys);
+
+        return keys;
+    }
+
+    private static void addLimbTintables(ResourceLocation setId, ModularSet.PartSlot slot, Set<String> out) {
+        if (setId == null) return;
+        ModularSet set = ModularSetManager.getSet(setId);
+        if (set == null) return;
+        ModularSet.LimbPart limb = set.limbs().get(slot);
+        if (limb != null) {
+            collectTintable(slot.getBoneName(), limb.layers(), out);
+        }
+    }
+
+    private static void collectTintable(String prefix, List<TextureLayer> layers, Set<String> out) {
+        if (layers == null) return;
+        for (int i = 0; i < layers.size(); i++) {
+            if (layers.get(i).tintable()) {
+                out.add(prefix + ":" + i);
+            }
+        }
+    }
+
+    private static String normalizeHex(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.length() >= 2 && ((s.startsWith("\"") && s.endsWith("\"")) || (s.startsWith("'") && s.endsWith("'")))) {
+            s = s.substring(1, s.length() - 1).trim();
+        }
+        String clean = s.startsWith("#") ? s.substring(1) : s;
+        if (!clean.matches("(?i)[0-9a-f]{6}")) return null;
+        return "#" + clean.toUpperCase(Locale.ROOT);
+    }
+
+    private static int setLayerTint(CommandContext<CommandSourceStack> ctx, String layerKey, String hexRaw) {
+        ServerPlayer player;
+        try {
+            player = ctx.getSource().getPlayerOrException();
+        } catch (Exception e) {
+            ctx.getSource().sendFailure(Component.literal("This command can only be run by a player."));
+            return 0;
+        }
+
+        Set<String> validLayers = getTintableLayerKeys(player);
+        if (!validLayers.contains(layerKey)) {
+            ctx.getSource().sendFailure(Component.literal(
+                    "Layer '" + layerKey + "' does not exist or is not tintable on your current set."));
+            return 0;
+        }
+
+        String normalizedHex = normalizeHex(hexRaw);
+        if (normalizedHex == null) {
+            ctx.getSource().sendFailure(Component.literal(
+                    "Invalid hex color '" + hexRaw + "'. Expected format: #RRGGBB (e.g., #FF5500)."));
+            return 0;
+        }
+
+        TransformerPersistenceEvents.setTintOverride(player, layerKey, normalizedHex);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "Set tint for " + layerKey + " to " + normalizedHex), true);
+        return 1;
+    }
+
+    private static int resetLayerTint(CommandContext<CommandSourceStack> ctx, String layerKey) {
+        ServerPlayer player;
+        try {
+            player = ctx.getSource().getPlayerOrException();
+        } catch (Exception e) {
+            ctx.getSource().sendFailure(Component.literal("This command can only be run by a player."));
+            return 0;
+        }
+
+        TransformerPersistenceEvents.clearTintOverride(player, layerKey);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "Reset tint for " + layerKey + " to JSON default."), true);
+        return 1;
+    }
+
+    private static int resetAllTints(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player;
+        try {
+            player = ctx.getSource().getPlayerOrException();
+        } catch (Exception e) {
+            ctx.getSource().sendFailure(Component.literal("This command can only be run by a player."));
+            return 0;
+        }
+
+        TransformerPersistenceEvents.clearAllTintOverrides(player);
+        ctx.getSource().sendSuccess(() -> Component.literal(
+                "Reset all custom tints to JSON defaults."), true);
+        return 1;
     }
 
     private static ResourceLocation parseSetId(String raw) {
@@ -154,6 +323,7 @@ public class BosCommands {
 
         return 1;
     }
+
     private static int demorphPlayer(CommandContext<CommandSourceStack> ctx) {
         ServerPlayer player;
         try {

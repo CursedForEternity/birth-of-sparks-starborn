@@ -10,7 +10,9 @@ import software.bernie.geckolib.core.animation.RawAnimation;
 import software.bernie.geckolib.core.object.PlayState;
 import software.bernie.geckolib.util.GeckoLibUtil;
 
+import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ public class TransformerPlayer implements GeoAnimatable {
     public boolean altMode = false;
     private ResourceLocation torsoSetId;
     private final Map<ModularSet.PartSlot, ResourceLocation> limbSetIds = new EnumMap<>(ModularSet.PartSlot.class);
+    private final Map<String, String> tintOverrides = new HashMap<>();
     private boolean morphed = false;
 
     public boolean isMorphed() {
@@ -33,6 +36,17 @@ public class TransformerPlayer implements GeoAnimatable {
 
     public void setMorphed(boolean morphed) {
         this.morphed = morphed;
+    }
+
+    public Map<String, String> getTintOverrides() {
+        return Collections.unmodifiableMap(tintOverrides);
+    }
+
+    public void setTintOverrides(Map<String, String> overrides) {
+        this.tintOverrides.clear();
+        if (overrides != null) {
+            this.tintOverrides.putAll(overrides);
+        }
     }
 
     public TransformerPlayer() {
@@ -123,7 +137,6 @@ public class TransformerPlayer implements GeoAnimatable {
                 return state.setAndContinue(TRANSFORM_ANIM);
             }
 
-            // If no "transform" clip exists in the animation file, clear the flag cleanly
             this.pendingTransformAnim = false;
             return PlayState.STOP;
         }));

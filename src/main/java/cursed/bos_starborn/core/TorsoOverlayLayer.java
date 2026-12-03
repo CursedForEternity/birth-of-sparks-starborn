@@ -9,6 +9,7 @@ import software.bernie.geckolib.renderer.GeoRenderer;
 import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 import java.util.List;
+import java.util.Map;
 
 public class TorsoOverlayLayer extends GeoRenderLayer<TransformerPlayer> {
 
@@ -24,11 +25,21 @@ public class TorsoOverlayLayer extends GeoRenderLayer<TransformerPlayer> {
         ModularSet set = ModularSetManager.getSet(animatable.getTorsoSetId());
         if (set == null) return;
 
-        List<TextureLayer> layers = animatable.isAltMode()
+        boolean isAlt = animatable.isAltMode();
+        List<TextureLayer> layers = isAlt
                 ? set.torso().altLayers()
                 : set.torso().layers();
 
-        for (TextureLayer layer : layers) {
+        String keyPrefix = isAlt ? "torso_alt:" : "torso:";
+        Map<String, String> overrides = animatable.getTintOverrides();
+
+        for (int i = 0; i < layers.size(); i++) {
+            TextureLayer layer = layers.get(i);
+            String overrideHex = overrides.get(keyPrefix + i);
+            if (overrideHex != null) {
+                layer = applyHexOverride(layer, overrideHex);
+            }
+
             RenderType layerType = layer.emissive()
                     ? RenderType.entityTranslucentEmissive(layer.texture())
                     : RenderType.entityCutoutNoCull(layer.texture());
@@ -42,5 +53,15 @@ public class TorsoOverlayLayer extends GeoRenderLayer<TransformerPlayer> {
                     layer.red(), layer.green(), layer.blue(), layer.alpha()
             );
         }
+    }
+
+    private static TextureLayer applyHexOverride(TextureLayer layer, String hex) {
+        if (!layer.tintable()) return layer;
+        String clean = hex.startsWith("#") ? hex.substring(1) : hex;
+        int rgb = Integer.parseInt(clean, 16);
+        float r = ((rgb >> 16) & 0xFF) / 255.0F;
+        float g = ((rgb >> 8) & 0xFF) / 255.0F;
+        float b = (rgb & 0xFF) / 255.0F;
+        return layer.withDynamicTint(r, g, b);
     }
 }
