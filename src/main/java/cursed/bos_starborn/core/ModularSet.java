@@ -42,17 +42,28 @@ public record ModularSet(
         }
     }
 
+    public record PartHitbox(
+            float width,
+            float height,
+            float eyeHeight
+    ) {
+        public static final PartHitbox VANILLA = new PartHitbox(0.6F, 1.8F, 1.62F);
+    }
+
     public record TorsoPart(
             ResourceLocation model,
             List<TextureLayer> layers,
             @Nullable ResourceLocation altModel,
             List<TextureLayer> altLayers,
             PropulsionType propulsion,
-            @Nullable ResourceLocation animation
+            @Nullable ResourceLocation animation,
+            @Nullable PartHitbox hitbox,
+            @Nullable PartHitbox altHitbox
     ) {}
 
     public record LimbPart(
             ResourceLocation model,
-            List<TextureLayer> layers
+            List<TextureLayer> layers,
+            @Nullable PartHitbox hitbox
     ) {}
 }

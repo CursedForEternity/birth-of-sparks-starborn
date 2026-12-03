@@ -95,8 +95,10 @@ public class ModularSetManager extends SimpleJsonResourceReloadListener {
 
         ResourceLocation animation = obj.has("animation")
                 ? new ResourceLocation(GsonHelper.getAsString(obj, "animation")) : null;
+        ModularSet.PartHitbox hitbox = parseHitbox(obj, "hitbox");
+        ModularSet.PartHitbox altHitbox = parseHitbox(obj, "alt_hitbox");
 
-        return new ModularSet.TorsoPart(model, layers, altModel, altLayers, propulsion, animation);
+        return new ModularSet.TorsoPart(model, layers, altModel, altLayers, propulsion, animation, hitbox, altHitbox);
     }
 
     private ModularSet.LimbPart parseLimb(JsonObject obj, String namespace, String folder, ModularSet.PartSlot slot) {
@@ -134,6 +136,18 @@ public class ModularSetManager extends SimpleJsonResourceReloadListener {
             return new ResourceLocation(GsonHelper.getAsString(obj, key));
         }
         return new ResourceLocation(namespace, fallbackPath);
+    }
+
+    @Nullable
+    private ModularSet.PartHitbox parseHitbox(JsonObject obj, String key) {
+        if (!obj.has(key) || !obj.get(key).isJsonObject()) {
+            return null;
+        }
+        JsonObject hb = obj.getAsJsonObject(key);
+        float width = GsonHelper.getAsFloat(hb, "width", ModularSet.PartHitbox.VANILLA.width());
+        float height = GsonHelper.getAsFloat(hb, "height", ModularSet.PartHitbox.VANILLA.height());
+        float eyeHeight = GsonHelper.getAsFloat(hb, "eye_height", height * 0.9F);
+        return new ModularSet.PartHitbox(width, height, eyeHeight);
     }
 
     public static ModularSet getSet(ResourceLocation id) {
