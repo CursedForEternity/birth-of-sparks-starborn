@@ -19,6 +19,7 @@ import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import javax.annotation.Nullable;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -117,6 +118,35 @@ public class BosCommands {
         );
     }
 
+    private static void collectPartTintables(String keyPrefix,
+                                             @Nullable ResourceLocation setId,
+                                             @Nullable ModularSet.PartSlot slot,
+                                             boolean altMode,
+                                             Set<String> out) {
+        if (setId == null) return;
+        ModularSet set = ModularSetManager.getSet(setId);
+        if (set == null) return;
+
+        List<TextureLayer> layers;
+        if (slot == null) {
+            ModularSet.TorsoPart torso = set.torso();
+            boolean hasDistinctAlt = torso.altLayers() != null
+                    && !torso.altLayers().isEmpty()
+                    && torso.altLayers() != torso.layers();
+            layers = (altMode && hasDistinctAlt) ? torso.altLayers() : torso.layers();
+        } else {
+            ModularSet.LimbPart limb = set.limbs().get(slot);
+            layers = (limb != null) ? limb.layers() : List.of();
+        }
+
+        if (layers == null) return;
+        for (int i = 0; i < layers.size(); i++) {
+            if (layers.get(i).tintable()) {
+                out.add(keyPrefix + ":" + i);
+            }
+        }
+    }
+
     private static Set<String> getTintableLayerKeys(ServerPlayer player) {
         Set<String> keys = new LinkedHashSet<>();
         CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
@@ -133,45 +163,21 @@ public class BosCommands {
                 persisted.getString(TransformerPersistenceEvents.TAG_LEGS), torsoId);
 
         ModularSet torsoSet = torsoId != null ? ModularSetManager.getSet(torsoId) : null;
-        if (torsoSet != null) {
-            ModularSet.TorsoPart torsoPart = torsoSet.torso();
-            boolean hasDistinctAltLayers = torsoPart.altLayers() != null
-                    && !torsoPart.altLayers().isEmpty()
-                    && torsoPart.altLayers() != torsoPart.layers();
+        boolean hasDistinctAlt = torsoSet != null
+                && torsoSet.torso().altLayers() != null
+                && !torsoSet.torso().altLayers().isEmpty()
+                && torsoSet.torso().altLayers() != torsoSet.torso().layers();
 
-            if (isAltMode && hasDistinctAltLayers) {
-                collectTintable("torso_alt", torsoPart.altLayers(), keys);
-            } else {
-                collectTintable("torso", torsoPart.layers(), keys);
-            }
-        }
+        String torsoPrefix = (isAltMode && hasDistinctAlt) ? "torso_alt" : "torso";
+        collectPartTintables(torsoPrefix, torsoId, null, isAltMode, keys);
 
-        addLimbTintables(headId, ModularSet.PartSlot.HEAD, keys);
-        addLimbTintables(armsId, ModularSet.PartSlot.RIGHT_ARM, keys);
-        addLimbTintables(armsId, ModularSet.PartSlot.LEFT_ARM, keys);
-        addLimbTintables(legsId, ModularSet.PartSlot.RIGHT_LEG, keys);
-        addLimbTintables(legsId, ModularSet.PartSlot.LEFT_LEG, keys);
+        collectPartTintables(ModularSet.PartSlot.HEAD.getBoneName(), headId, ModularSet.PartSlot.HEAD, isAltMode, keys);
+        collectPartTintables(ModularSet.PartSlot.RIGHT_ARM.getBoneName(), armsId, ModularSet.PartSlot.RIGHT_ARM, isAltMode, keys);
+        collectPartTintables(ModularSet.PartSlot.LEFT_ARM.getBoneName(), armsId, ModularSet.PartSlot.LEFT_ARM, isAltMode, keys);
+        collectPartTintables(ModularSet.PartSlot.RIGHT_LEG.getBoneName(), legsId, ModularSet.PartSlot.RIGHT_LEG, isAltMode, keys);
+        collectPartTintables(ModularSet.PartSlot.LEFT_LEG.getBoneName(), legsId, ModularSet.PartSlot.LEFT_LEG, isAltMode, keys);
 
         return keys;
-    }
-
-    private static void addLimbTintables(ResourceLocation setId, ModularSet.PartSlot slot, Set<String> out) {
-        if (setId == null) return;
-        ModularSet set = ModularSetManager.getSet(setId);
-        if (set == null) return;
-        ModularSet.LimbPart limb = set.limbs().get(slot);
-        if (limb != null) {
-            collectTintable(slot.getBoneName(), limb.layers(), out);
-        }
-    }
-
-    private static void collectTintable(String prefix, List<TextureLayer> layers, Set<String> out) {
-        if (layers == null) return;
-        for (int i = 0; i < layers.size(); i++) {
-            if (layers.get(i).tintable()) {
-                out.add(prefix + ":" + i);
-            }
-        }
     }
 
     private static String normalizeHex(String raw) {
